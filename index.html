@@ -1,0 +1,1653 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Disco LDP — Control de Saldo y Escaneo de Tickets</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter y JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+    <!-- Phosphor Icons -->
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        brand: {
+                            primary: '#E30613',
+                            dark: '#B8000B',
+                            light: '#FFF0F1',
+                            slate: '#0F172A'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        @keyframes slideDown {
+            from { transform: translateY(-100%); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+        .toast-enter {
+            animation: slideDown 0.25s ease-out forwards;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans antialiased pb-24 lg:pb-10">
+
+    <!-- Contenedor de Notificaciones Toast -->
+    <div id="toast-container" class="fixed top-4 left-1/2 transform -translate-x-1/2 z-50 w-11/12 max-w-md pointer-events-none flex flex-col gap-2"></div>
+
+    <!-- Header Institucional -->
+    <header class="bg-brand-primary text-white shadow-md sticky top-0 z-30">
+        <div class="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+                <div class="bg-white text-brand-primary font-extrabold text-base sm:text-xl px-2.5 py-1 rounded-lg tracking-tight shadow-xs flex items-center gap-1.5 shrink-0">
+                    <i class="ph-bold ph-barcode"></i>
+                    <span>DISCO LDP</span>
+                </div>
+                <div class="min-w-0">
+                    <h1 class="font-bold text-sm sm:text-lg leading-tight truncate">Control de Saldo — Precios PTC</h1>
+                    <p class="text-[11px] sm:text-xs text-red-100 font-medium truncate">Lista LDP SMK 3 cargada: 303 ítems por EAN</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+                <button onclick="openTicketScannerModal()" class="bg-white hover:bg-red-50 text-brand-primary font-extrabold text-xs sm:text-sm px-3 py-2 sm:px-4 rounded-xl shadow-xs transition flex items-center gap-1.5 active:scale-95 cursor-pointer">
+                    <i class="ph-bold ph-camera text-base sm:text-lg"></i>
+                    <span>Escanear Ticket</span>
+                </button>
+                <span class="hidden md:inline-flex items-center gap-1.5 bg-brand-dark/80 text-white text-xs font-semibold px-3 py-1.5 rounded-lg border border-red-400/30">
+                    <i class="ph-fill ph-database"></i>
+                    303 SKUs
+                </span>
+            </div>
+        </div>
+    </header>
+
+    <!-- Panel Superior de Control de Saldo -->
+    <section class="bg-white border-b border-slate-200 shadow-xs sticky top-[56px] sm:top-[60px] z-20">
+        <div class="max-w-7xl mx-auto px-4 py-3.5 sm:py-4">
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-3 sm:gap-4 items-center">
+                
+                <!-- Input Saldo Inicial -->
+                <div class="md:col-span-4 bg-slate-50 p-3 rounded-2xl border border-slate-200 focus-within:border-brand-primary focus-within:ring-2 focus-within:ring-red-100 transition">
+                    <label for="initial-budget-input" class="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-0.5">
+                        Saldo Inicial Disponible (ARS)
+                    </label>
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center text-xl sm:text-2xl font-extrabold text-slate-900 w-full">
+                            <span class="text-slate-400 mr-1">$</span>
+                            <input type="number" id="initial-budget-input" min="0" step="100" placeholder="142504" 
+                                class="bg-transparent w-full focus:outline-none text-slate-900 font-extrabold"
+                                oninput="updateBudget(this.value)">
+                        </div>
+                        <button onclick="promptResetAll()" class="text-xs bg-slate-200 hover:bg-slate-300 text-slate-700 font-semibold px-2.5 py-1.5 rounded-lg transition shrink-0" title="Reiniciar saldo a $ 142.504 y vaciar detalle">
+                            Reiniciar
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Tarjetas de Total Descontado y Saldo Restante -->
+                <div class="md:col-span-8 grid grid-cols-2 gap-3 sm:gap-4">
+                    <!-- Total Descontado -->
+                    <div class="bg-slate-50 p-3 rounded-2xl border border-slate-200">
+                        <div class="flex items-center justify-between mb-0.5">
+                            <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Descontado (PTC)</span>
+                            <span id="cart-count-badge" class="bg-slate-200 text-slate-700 text-[11px] font-bold px-2 py-0.5 rounded-full">0 unids.</span>
+                        </div>
+                        <div id="total-spent-display" class="text-lg sm:text-2xl font-extrabold text-slate-900 truncate">
+                            $ 0
+                        </div>
+                    </div>
+
+                    <!-- Saldo Restante -->
+                    <div id="remaining-card" class="bg-emerald-50 p-3 rounded-2xl border border-emerald-200 transition-colors duration-300">
+                        <div class="flex items-center justify-between mb-0.5">
+                            <span id="remaining-label" class="text-[11px] font-bold text-emerald-700 uppercase tracking-wider">Saldo Restante</span>
+                            <i id="remaining-icon" class="ph-fill ph-check-circle text-emerald-600 text-lg"></i>
+                        </div>
+                        <div id="remaining-balance-display" class="text-lg sm:text-2xl font-extrabold text-emerald-700 truncate">
+                            $ 142.504
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Barra de Progreso Visual -->
+            <div class="mt-3">
+                <div class="flex justify-between text-[11px] font-medium text-slate-500 mb-1">
+                    <span id="progress-text">0% del saldo utilizado</span>
+                    <span id="budget-status-text" class="font-semibold text-emerald-600">Margen disponible</span>
+                </div>
+                <div class="w-full bg-slate-200 rounded-full h-2.5 overflow-hidden">
+                    <div id="budget-progress-bar" class="bg-emerald-500 h-2.5 rounded-full transition-all duration-300" style="width: 0%"></div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Contenido Principal: Buscador/Catálogo + Detalle de Descuentos -->
+    <main class="max-w-7xl mx-auto px-4 py-5 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        
+        <!-- Columna Izquierda: Filtros, Buscador EAN/Marca y Catálogo (8 cols) -->
+        <div class="lg:col-span-8 space-y-4">
+            
+            <!-- Bloque de Búsqueda y Filtros -->
+            <div class="bg-white p-4 rounded-2xl shadow-xs border border-slate-200 space-y-3.5">
+                
+                <!-- Buscador Global Normalizado -->
+                <div>
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                        <label for="search-input" class="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                            <i class="ph-bold ph-magnifying-glass text-brand-primary text-base"></i>
+                            Buscar por EAN, Marca, Categoría, Negocio o Calibre
+                        </label>
+                        <button onclick="openTicketScannerModal()" class="text-xs font-bold text-brand-primary hover:text-brand-dark bg-red-50 hover:bg-red-100 px-2.5 py-1 rounded-lg transition flex items-center gap-1">
+                            <i class="ph-bold ph-camera"></i>
+                            <span>Cargar foto de ticket</span>
+                        </button>
+                    </div>
+                    <div class="relative">
+                        <i class="ph ph-barcode absolute left-3.5 top-1/2 transform -translate-y-1/2 text-slate-400 text-lg"></i>
+                        <input type="text" id="search-input" placeholder="Ej: quilmes, stella, 473, 750ml, 1.5, h2oh, red bull, 7791813..." 
+                            class="w-full pl-10 pr-10 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-medium focus:outline-none focus:border-brand-primary focus:bg-white transition"
+                            oninput="handleSearchInput(this.value)">
+                        <button id="clear-search-btn" onclick="clearSearch()" class="hidden absolute right-3 top-1/2 transform -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1" title="Limpiar búsqueda">
+                            <i class="ph-fill ph-x-circle text-lg"></i>
+                        </button>
+                    </div>
+                    <div id="global-search-notice" class="hidden mt-1.5 text-[11px] font-medium text-slate-500 flex items-center gap-1">
+                        <i class="ph-fill ph-info text-brand-primary"></i>
+                        <span>Buscando en todo el catálogo (303 productos) sin bloqueo de pestañas.</span>
+                    </div>
+                </div>
+
+                <!-- Pestañas Principales: NEGOCIO -->
+                <div>
+                    <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Filtrar por Negocio</div>
+                    <div id="negocio-tabs" class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+                        <!-- Generado dinámicamente -->
+                    </div>
+                </div>
+
+                <!-- Filtros Secundarios: Marca y Subcategoría -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-slate-100">
+                    <div>
+                        <label for="marca-select" class="block text-[11px] font-semibold text-slate-500 mb-1">Marca</label>
+                        <select id="marca-select" onchange="selectMarca(this.value)" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-none focus:border-brand-primary">
+                            <option value="Todas">Todas las marcas</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="subcat-select" class="block text-[11px] font-semibold text-slate-500 mb-1">Categoría</label>
+                        <select id="subcat-select" onchange="selectSubcategory(this.value)" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-none focus:border-brand-primary">
+                            <option value="Todas">Todas las categorías</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Cabecera de Resultados -->
+            <div class="flex items-center justify-between px-1">
+                <div class="flex items-center gap-2">
+                    <h2 class="font-bold text-slate-800 text-sm sm:text-base">Productos de la Lista</h2>
+                    <span id="catalog-count" class="text-xs font-bold bg-slate-200 text-slate-700 px-2.5 py-0.5 rounded-full">303</span>
+                </div>
+                <button id="reset-filters-btn" onclick="resetFilters()" class="hidden text-xs font-bold text-brand-primary hover:underline flex items-center gap-1">
+                    <i class="ph-bold ph-arrow-counter-clockwise"></i>
+                    <span>Limpiar todos los filtros</span>
+                </button>
+            </div>
+
+            <!-- Grilla de Productos -->
+            <div id="catalog-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <!-- Tarjetas generadas dinámicamente -->
+            </div>
+
+            <!-- Estado sin resultados con botón explícito 'Limpiar todos los filtros' -->
+            <div id="empty-catalog-state" class="hidden bg-white rounded-2xl p-8 text-center border border-slate-200">
+                <i class="ph ph-funnel-x text-4xl text-slate-300 mb-2"></i>
+                <h3 class="font-bold text-slate-800 text-base">No se encontraron productos</h3>
+                <p class="text-xs sm:text-sm text-slate-500 mt-1 mb-5 max-w-md mx-auto">
+                    No hay ítems que coincidan con los criterios ingresados. Podés restablecer todos los filtros para volver a ver los 303 SKUs.
+                </p>
+                <button onclick="resetFilters()" class="bg-brand-primary text-white font-bold text-xs sm:text-sm px-5 py-3 rounded-xl hover:bg-brand-dark transition shadow-xs inline-flex items-center gap-2 active:scale-95">
+                    <i class="ph-bold ph-arrow-counter-clockwise text-base"></i>
+                    <span>Limpiar todos los filtros</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Columna Derecha: Detalle de Descuentos / Changuito (4 cols) -->
+        <aside id="cart-section" class="lg:col-span-4 bg-white rounded-2xl shadow-xs border border-slate-200 lg:sticky lg:top-[215px] overflow-hidden">
+            <div class="bg-slate-900 text-white px-4 py-3.5 flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <i class="ph-fill ph-receipt text-brand-primary text-xl"></i>
+                    <h2 class="font-bold text-sm sm:text-base">Detalle de Descuentos</h2>
+                </div>
+                <div class="flex items-center gap-3">
+                    <button onclick="copyCartSummary()" id="copy-cart-btn" class="text-xs text-emerald-400 hover:text-emerald-300 font-semibold flex items-center gap-1 hidden" title="Copiar resumen al portapapeles">
+                        <i class="ph ph-copy"></i>
+                        <span>Copiar</span>
+                    </button>
+                    <button onclick="clearCart()" id="clear-cart-btn" class="text-xs text-slate-300 hover:text-white underline hidden">
+                        Vaciar
+                    </button>
+                </div>
+            </div>
+
+            <!-- Lista de Productos Seleccionados -->
+            <div id="cart-items-container" class="p-4 max-h-[50vh] overflow-y-auto divide-y divide-slate-100">
+                <!-- Items del carrito -->
+            </div>
+
+            <!-- Footer de Totales -->
+            <div id="cart-footer" class="bg-slate-50 p-4 border-t border-slate-200 space-y-2 hidden">
+                <div class="flex justify-between text-xs text-slate-500">
+                    <span>Base de cálculo:</span>
+                    <span class="font-semibold text-slate-700">Precio PTC FULL</span>
+                </div>
+                <div class="flex justify-between items-baseline">
+                    <span class="font-bold text-slate-700 text-sm">Total Descontado:</span>
+                    <span id="cart-footer-total" class="font-extrabold text-xl text-brand-primary">$ 0</span>
+                </div>
+                <div class="flex justify-between items-baseline text-xs pt-1.5 border-t border-slate-200">
+                    <span class="text-slate-600 font-medium">Saldo Restante:</span>
+                    <span id="cart-footer-remaining" class="font-extrabold text-emerald-600 text-sm">$ 142.504</span>
+                </div>
+            </div>
+        </aside>
+
+    </main>
+
+    <!-- Barra Flotante Inferior para Móviles -->
+    <div id="mobile-cart-bar" class="lg:hidden fixed bottom-0 left-0 right-0 bg-slate-900 text-white px-4 py-3 shadow-2xl border-t border-slate-800 z-30 flex items-center justify-between gap-2">
+        <div class="min-w-0">
+            <div class="text-[11px] text-slate-400 truncate">Restante: <span id="mobile-remaining-text" class="font-bold text-emerald-400">$ 142.504</span></div>
+            <div class="text-sm font-extrabold truncate">Descontado: <span id="mobile-spent-text">$ 0</span></div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+            <button onclick="openTicketScannerModal()" class="bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 font-bold text-xs px-3 py-2.5 rounded-xl flex items-center gap-1.5 shadow">
+                <i class="ph-bold ph-camera text-brand-primary text-base"></i>
+                <span>Ticket</span>
+            </button>
+            <a href="#cart-section" class="bg-brand-primary hover:bg-brand-dark text-white font-bold text-xs sm:text-sm px-3.5 py-2.5 rounded-xl flex items-center gap-1.5 shadow">
+                <i class="ph-fill ph-receipt"></i>
+                <span>Detalle (<span id="mobile-cart-count">0</span>)</span>
+            </a>
+        </div>
+    </div>
+
+    <!-- Modal de Escaneo de Ticket con Cámara / Foto + IA -->
+    <div id="ticket-scanner-modal" class="fixed inset-0 bg-slate-900/75 backdrop-blur-xs z-50 hidden items-center justify-center p-3 sm:p-4 overflow-y-auto">
+        <div class="bg-white rounded-2xl max-w-2xl w-full shadow-2xl overflow-hidden my-auto border border-slate-200 flex flex-col max-h-[92vh]">
+            
+            <!-- Header del Modal -->
+            <div class="bg-slate-900 text-white px-4 py-3.5 flex items-center justify-between shrink-0">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-8 h-8 rounded-lg bg-brand-primary text-white flex items-center justify-center">
+                        <i class="ph-bold ph-receipt text-lg"></i>
+                    </div>
+                    <div>
+                        <h3 class="font-bold text-sm sm:text-base leading-tight">Escanear Ticket de Compra</h3>
+                        <p class="text-[11px] text-slate-300">Detecta códigos EAN y descuenta precios PTC automáticamente</p>
+                    </div>
+                </div>
+                <button onclick="closeTicketScannerModal()" class="text-slate-400 hover:text-white p-1.5 rounded-lg transition">
+                    <i class="ph-bold ph-x text-lg"></i>
+                </button>
+            </div>
+
+            <!-- Cuerpo Scrolleable del Modal -->
+            <div class="p-4 sm:p-5 overflow-y-auto space-y-4 flex-1">
+                
+                <!-- Inputs ocultos para Cámara y Galería -->
+                <input type="file" id="ticket-camera-input" accept="image/*" capture="environment" class="hidden" onchange="handleTicketImageSelected(event)">
+                <input type="file" id="ticket-gallery-input" accept="image/*" class="hidden" onchange="handleTicketImageSelected(event)">
+
+                <!-- Selector Inicial de Captura -->
+                <div id="scanner-upload-zone" class="border-2 border-dashed border-slate-300 rounded-2xl p-6 text-center bg-slate-50 space-y-4">
+                    <div class="w-14 h-14 bg-red-100 text-brand-primary rounded-2xl flex items-center justify-center mx-auto shadow-2xs">
+                        <i class="ph-bold ph-camera text-3xl"></i>
+                    </div>
+                    <div>
+                        <h4 class="font-bold text-slate-800 text-base">Sacale una foto al ticket</h4>
+                        <p class="text-xs text-slate-500 mt-1 max-w-md mx-auto">
+                            Asegurate de que los códigos EAN (13 u 8 dígitos) y las cantidades sean legibles y tengan buena luz.
+                        </p>
+                    </div>
+                    <div class="flex flex-col sm:flex-row items-center justify-center gap-3 pt-1">
+                        <button onclick="document.getElementById('ticket-camera-input').click()" class="w-full sm:w-auto bg-brand-primary hover:bg-brand-dark text-white font-bold text-sm px-5 py-3 rounded-xl shadow flex items-center justify-center gap-2 transition active:scale-95">
+                            <i class="ph-bold ph-camera text-lg"></i>
+                            <span>Usar Cámara</span>
+                        </button>
+                        <button onclick="document.getElementById('ticket-gallery-input').click()" class="w-full sm:w-auto bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-bold text-sm px-5 py-3 rounded-xl flex items-center justify-center gap-2 transition active:scale-95">
+                            <i class="ph-bold ph-image text-lg"></i>
+                            <span>Subir Imagen</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Vista Previa + Estado de Procesamiento -->
+                <div id="scanner-preview-container" class="hidden space-y-4">
+                    <div class="relative bg-slate-950 rounded-2xl overflow-hidden border border-slate-200 flex items-center justify-center max-h-56">
+                        <img id="ticket-preview-img" src="" alt="Vista previa del ticket" class="max-h-56 w-auto object-contain">
+                        <button onclick="resetScannerSelection()" id="retake-photo-btn" class="absolute top-2.5 right-2.5 bg-slate-900/85 hover:bg-slate-900 text-white text-xs font-bold px-3 py-1.5 rounded-lg border border-white/20 flex items-center gap-1.5 backdrop-blur-xs transition">
+                            <i class="ph-bold ph-arrows-clockwise"></i>
+                            <span>Cambiar foto</span>
+                        </button>
+                    </div>
+
+                    <!-- Indicador de Carga con IA -->
+                    <div id="scanner-loading-state" class="hidden bg-slate-50 border border-slate-200 rounded-2xl p-6 text-center space-y-3">
+                        <div class="inline-block w-9 h-9 border-4 border-slate-200 border-t-brand-primary rounded-full animate-spin"></div>
+                        <div>
+                            <p class="font-bold text-slate-800 text-sm">Analizando ticket con visión IA...</p>
+                            <p class="text-xs text-slate-500 mt-0.5">Extrayendo códigos EAN, cantidades y cruzando con los 303 ítems de la LDP</p>
+                        </div>
+                    </div>
+
+                    <!-- Error en Escaneo -->
+                    <div id="scanner-error-state" class="hidden bg-red-50 border border-red-200 rounded-2xl p-4 text-center space-y-2">
+                        <i class="ph-fill ph-warning-circle text-2xl text-brand-primary"></i>
+                        <p id="scanner-error-text" class="text-xs sm:text-sm font-semibold text-red-800">No se pudo procesar la imagen del ticket.</p>
+                        <button onclick="retryTicketAnalysis()" class="bg-brand-primary text-white text-xs font-bold px-4 py-2 rounded-xl hover:bg-brand-dark transition">
+                            Reintentar análisis
+                        </button>
+                    </div>
+
+                    <!-- Resultados del Escaneo -->
+                    <div id="scanner-results-state" class="hidden space-y-4">
+                        
+                        <!-- Productos Encontrados en la LDP -->
+                        <div>
+                            <div class="flex items-center justify-between mb-2">
+                                <h4 class="font-bold text-slate-800 text-xs sm:text-sm flex items-center gap-1.5">
+                                    <i class="ph-fill ph-check-circle text-emerald-600 text-base"></i>
+                                    <span>Productos encontrados en LDP (<span id="found-eans-count">0</span>)</span>
+                                </h4>
+                                <span id="scanner-subtotal-badge" class="text-xs font-extrabold bg-emerald-100 text-emerald-800 px-2.5 py-0.5 rounded-full">
+                                    Total: $ 0
+                                </span>
+                            </div>
+
+                            <div id="scanner-found-list" class="space-y-2 max-h-60 overflow-y-auto pr-1">
+                                <!-- Items encontrados -->
+                            </div>
+
+                            <div id="scanner-no-matches-box" class="hidden bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-800 font-medium">
+                                Ninguno de los códigos EAN leídos en el ticket coincide con los 303 productos cargados en la lista LDP SMK 3.
+                            </div>
+                        </div>
+
+                        <!-- Códigos EAN Detectados que NO figuran en la LDP -->
+                        <div id="scanner-unmatched-section" class="hidden bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1.5">
+                            <div class="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+                                <i class="ph-fill ph-warning text-amber-500 text-base"></i>
+                                <span>EANs detectados fuera de la lista LDP (<span id="unmatched-eans-count">0</span>):</span>
+                            </div>
+                            <p class="text-[11px] text-slate-500">Estos códigos aparecieron en el ticket pero no están incluidos en el catálogo actual:</p>
+                            <div id="scanner-unmatched-list" class="flex flex-wrap gap-1.5 pt-1">
+                                <!-- Badges de EANs no encontrados -->
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Footer de Confirmación del Modal -->
+            <div id="scanner-modal-footer" class="bg-slate-50 px-4 py-3 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-2.5 shrink-0 hidden">
+                <div class="text-center sm:text-left">
+                    <span class="text-[11px] font-semibold text-slate-500 block">Monto PTC a descontar del saldo:</span>
+                    <span id="scanner-confirm-total" class="text-lg font-extrabold text-brand-primary">$ 0</span>
+                </div>
+                <div class="flex items-center gap-2 w-full sm:w-auto">
+                    <button onclick="closeTicketScannerModal()" class="flex-1 sm:flex-initial px-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-xl transition">
+                        Cancelar
+                    </button>
+                    <button id="confirm-ticket-discount-btn" onclick="applyScannedTicketToCart()" class="flex-1 sm:flex-initial px-4 py-2.5 text-xs sm:text-sm font-extrabold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow transition flex items-center justify-center gap-1.5">
+                        <i class="ph-bold ph-check"></i>
+                        <span>Descontar del Saldo</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal de Edición Rápida de Precio PTC -->
+    <div id="edit-price-modal" class="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl">
+            <div class="flex items-center justify-between mb-3">
+                <h3 class="font-bold text-base text-slate-900 flex items-center gap-1.5">
+                    <i class="ph-bold ph-pencil-simple text-brand-primary"></i>
+                    <span>Editar Precio PTC</span>
+                </h3>
+                <button onclick="closeEditPriceModal()" class="text-slate-400 hover:text-slate-700 p-1">
+                    <i class="ph-bold ph-x"></i>
+                </button>
+            </div>
+            <p id="edit-price-product-info" class="text-xs text-slate-600 mb-3 bg-slate-50 p-2.5 rounded-xl border border-slate-200"></p>
+            <label for="edit-price-input" class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Nuevo Precio PTC (ARS)</label>
+            <div class="flex items-center bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 focus-within:border-brand-primary focus-within:bg-white mb-4">
+                <span class="text-slate-400 font-bold mr-1">$</span>
+                <input type="number" id="edit-price-input" min="0" step="0.01" class="w-full bg-transparent font-extrabold text-slate-900 focus:outline-none">
+            </div>
+            <div class="flex items-center gap-2">
+                <button onclick="restoreSingleDefaultPrice()" class="px-3 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition">
+                    Original
+                </button>
+                <button onclick="saveEditedPrice()" class="flex-1 py-2.5 text-xs sm:text-sm font-bold text-white bg-brand-primary hover:bg-brand-dark rounded-xl transition">
+                    Guardar Precio
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal de Confirmación Personalizado -->
+    <div id="confirm-modal" class="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl text-center">
+            <div class="w-12 h-12 rounded-full bg-red-100 text-brand-primary flex items-center justify-center mx-auto mb-3">
+                <i class="ph-fill ph-warning-circle text-2xl"></i>
+            </div>
+            <h3 id="confirm-title" class="font-bold text-lg text-slate-900 mb-1">¿Confirmar acción?</h3>
+            <p id="confirm-message" class="text-sm text-slate-600 mb-5">Se restablecerá el saldo y se vaciará la selección actual.</p>
+            <div class="flex items-center justify-center gap-3">
+                <button onclick="closeConfirmModal()" class="flex-1 py-2.5 text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition">
+                    Cancelar
+                </button>
+                <button id="confirm-action-btn" class="flex-1 py-2.5 text-sm font-bold text-white bg-brand-primary hover:bg-brand-dark rounded-xl transition">
+                    Confirmar
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // =========================================================================
+        // DATASET OFICIAL EXCLUSIVO: 303 PRODUCTOS DE 'ldp smk_3.xlsx'
+        // Formato: [ean, negocio, categoria, marca, calibre, ptc]
+        // =========================================================================
+        const RAW_DATA = [
+            ["7791813423317","UNG","GASEOSAS","MIRINDA",2.25,2450],["7791813423157","UNG","GASEOSAS","MIRINDA",2.25,2450],["7792931001050","Aguas","AGUAS","GLACIAR",1.5,3489.3],["7792170042012","UNG","ISOTONICAS","GATORADE",0.5,3050],["7792170042005","UNG","ISOTONICAS","GATORADE",0.5,3050],["7792170042258","UNG","ISOTONICAS","GATORADE",0.5,3050],["7792170042241","UNG","ISOTONICAS","GATORADE",0.5,3050],["7791813423386","UNG","GASEOSAS","PASO DE LOS TOROS",2.25,5650],["7791813423591","UNG","BEBIDAS SABORIZADAS","H2Oh",2.25,2850],["7792799040512","Cerveza","CERVEZAS","ANDES",0.97,4927],["7792798012923","Cerveza","CERVEZAS","QUILMES",0.473,2800],["7792798012947","Cerveza","CERVEZAS","QUILMES",0.473,16800],["7792799000073","Aguas","AGUAS","ECO DE LOS ANDES",1.5,3169.6],["7792799000059","Aguas","AGUAS","ECO DE LOS ANDES",1.5,2956.06],["7792798000395","Cerveza","CERVEZAS","BRAHMA",0.34,1914],["7792798007387","Cerveza","CERVEZAS","QUILMES",1.0,4765],["7792798007400","Cerveza","CERVEZAS","STOUT QUILMES",1.0,4765],["7792798007493","Cerveza","CERVEZAS","BRAHMA",1.0,4992],["7792798007813","Cerveza","CERVEZAS","ANDES",1.0,4927],["7730452002545","Cerveza","CERVEZAS","PILSEN SOUL",0.473,1779],["7791813421917","UNG","BEBIDAS SABORIZADAS","H2Oh",1.5,2750],["7791813421603","UNG","BEBIDAS SABORIZADAS","H2Oh",1.5,2750],["7791813421382","UNG","GASEOSAS","PASO DE LOS TOROS",1.5,4300],["7791813421368","UNG","GASEOSAS","PASO DE LOS TOROS",1.5,4300],["7791813421153","UNG","GASEOSAS","MIRINDA",1.5,4300],["7792798005888","Cerveza","CERVEZAS","BRAHMA",0.473,2946],["7792798005970","Cerveza","CERVEZAS","BRAHMA",0.473,17676],["7792798011087","Cerveza","CERVEZAS","QUILMES",0.34,1802],["7792931000022","Aguas","AGUAS","GLACIAR",1.5,3255.49],["7791813423911","UNG","BEBIDAS SABORIZADAS","H2Oh",2.25,2850],["7791813000020","UNG","GASEOSAS","MIRINDA",3.0,3100],["7791813424314","UNG","GASEOSAS","MIRINDA",3.0,3100],["7792170042029","UNG","ISOTONICAS","GATORADE",0.5,3050],["7792798001316","Cerveza","CERVEZAS","STOUT QUILMES",0.473,2800],["7792798001323","Cerveza","CERVEZAS","STOUT QUILMES",0.473,16800],["7791813828457","UNG","GASEOSAS","PEPSI",2.25,5650],["7792170052264","UNG","ISOTONICAS","GATORADE",0.75,3600],["7792170052271","UNG","ISOTONICAS","GATORADE",0.75,3600],["7792170052295","UNG","ISOTONICAS","GATORADE",0.75,3600],["7792799000011","Aguas","AGUAS","ECO DE LOS ANDES",0.5,2063.76],["7792799000035","Aguas","AGUAS","ECO DE LOS ANDES",0.5,2199.75],["7795930000550","Aguas","AGUAS","GLACIAR",6.3,9774.33],["7792798001927","Cerveza","CERVEZAS","PATAGONIA IPA",0.473,32010],["7792798002061","Cerveza","CERVEZAS","BRAHMA",0.269,10992],["7792798001934","Cerveza","CERVEZAS","PATAGONIA AMBER LAGER",0.473,32010],["7792798001972","Cerveza","CERVEZAS","PATAGONIA IPA",0.473,5335],["9002490100070","UNG","BEB ENERGIZANTES","RED BULL",0.25,3799],["9002490203306","UNG","BEB ENERGIZANTES","RED BULL",0.25,15196],["9002490232054","UNG","BEB ENERGIZANTES","RED BULL",0.25,15196],["7792798002139","Cerveza","CERVEZAS","ANDES ORIGEN NEGRA",1.0,6277],["7792798002122","Cerveza","CERVEZAS","ANDES ORIGEN ROJA",1.0,6277],["7792798002252","Cerveza","CERVEZAS","ANDES",0.473,17718],["7792798002337","Cerveza","CERVEZAS","ANDES ORIGEN ROJA",0.473,22464],["7792798002344","Cerveza","CERVEZAS","ANDES ORIGEN NEGRA",0.473,22464],["7792798002399","Cerveza","CERVEZAS","PATAGONIA IPA",0.73,7588],["7792798002351","Cerveza","CERVEZAS","PATAGONIA AMBER LAGER",0.73,7588],["7792799000905","Aguas","AGUAS","NESTLE PUREZA VITAL",1.5,2428.79],["7795930000543","Aguas","AGUAS","NESTLE PUREZA VITAL",2.25,2870.17],["7792799001032","Aguas","AGUAS","NESTLE PUREZA VITAL",6.3,7584.6],["7793147001056","Cerveza","CERVEZAS","BUDWEISER",1.0,5218],["7793147118846","Cerveza","CERVEZAS","BUDWEISER",0.473,18558],["7792798002320","Cerveza","CERVEZAS","ANDES ORIGEN NEGRA",0.473,3744],["7792798992317","Cerveza","CERVEZAS","ANDES ORIGEN ROJA",0.473,3744],["7792798002047","Cerveza","CERVEZAS","BRAHMA",0.269,1832],["7792798002757","Cerveza","CERVEZAS","ANDES ORIGEN IPA",1.0,6277],["7792798002788","Cerveza","CERVEZAS","ANDES ORIGEN IPA",0.473,22464],["7792798001965","Cerveza","CERVEZAS","PATAGONIA AMBER LAGER",0.473,5335],["7792798002726","Cerveza","CERVEZAS","ANDES ORIGEN IPA",0.473,3744],["90415418","UNG","BEB ENERGIZANTES","RED BULL",0.25,3799],["7792798003716","Cerveza","CERVEZAS","CORONA",0.71,8055],["7792798003709","Cerveza","CERVEZAS","CORONA",0.33,4893],["7792798003945","Cerveza","CERVEZAS","PATAGONIA VERA IPA",0.473,32010],["7792798003938","Cerveza","CERVEZAS","PATAGONIA VERA IPA",0.473,5335],["7792799000097","Aguas","AGUAS","ECO DE LOS ANDES",2.0,3346.15],["7795930000567","Aguas","AGUAS","GLACIAR",0.75,2591.03],["90435225","UNG","BEB ENERGIZANTES","RED BULL",0.355,5129],["7792799000639","Aguas","AGUAS","ECO DE LOS ANDES",1.0,2715.09],["7790717152019","Vinos","VINOS","NOVECENTO",0.75,4757.73],["7790717001195","Vinos","VINOS","NOVECENTO",0.75,6299.13],["7790717153092","Vinos","VINOS","NOVECENTO",0.75,5204.14],["7790717123040","Vinos","VINOS","ATELIER",0.75,6228.45],["7790717152026","Vinos","VINOS","NOVECENTO",0.75,6299.13],["7790717153078","Vinos","VINOS","NOVECENTO",0.75,5204.14],["7790717152002","Vinos","VINOS","NOVECENTO",0.75,4757.73],["7790717000013","Vinos","VINOS","ATELIER",0.75,6228.45],["7792798008889","Cerveza","CERVEZAS","TEMPLE WOLF IPA",0.473,32010],["7792798008858","Cerveza","CERVEZAS","TEMPLE WOLF IPA",0.473,5335],["7790717153474","Vinos","VINOS","CAPRICCIO",0.75,4465.98],["7790717153467","Vinos","VINOS","CAPRICCIO",0.75,8073.9],["7790717151081","Vinos","VINOS","DANTE ROBINO",0.75,8045.34],["7790717151104","Vinos","VINOS","DANTE ROBINO",0.75,8045.34],["7790717152255","Vinos","VINOS","DANTE ROBINO",0.75,12014.76],["7790717151128","Vinos","VINOS","DANTE ROBINO",0.75,8045.34],["7790717000853","Vinos","VINOS","DANTE ROBINO",0.75,43800],["7790717000822","Vinos","VINOS","DANTE ROBINO",0.75,55125],["7790717001218","Vinos","VINOS","DANTE ROBINO",0.75,15184.2],["7790717000730","Vinos","VINOS","DANTE ROBINO",0.75,15184.2],["7790717151067","Vinos","VINOS","DANTE ROBINO",0.75,8045.34],["7791813423966","UNG","GASEOSAS","MIRINDA",2.25,2450],["7790717152057","Vinos","VINOS","NOVECENTO",0.75,6299.13],["7792798009749","Cerveza","GIFTPACK CERVEZAS","CORONA",0.33,41702],["7790717000907","Vinos","VINOS","DANTE ROBINO",0.75,43800],["9002490248949","UNG","BEB ENERGIZANTES","RED BULL",0.25,15196],["7791813080039","UNG","GASEOSAS","PASO DE LOS TOROS",1.5,4300],["7791813111214","UNG","BEB ENERGIZANTES","ROCKSTAR",0.5,1900],["7790717153405","Vinos","VINOS","BIOGRAFIA",0.75,55168.06],["7793147118822","Cerveza","CERVEZAS","BUDWEISER",0.473,3093],["7792798010615","Cerveza","CERVEZAS","STELLA ARTOIS",0.473,4288],["7792798010592","Cerveza","CERVEZAS","STELLA ARTOIS",0.473,25728],["7792798010561","Cerveza","CERVEZAS","STELLA ARTOIS",0.975,7266],["7792798010721","Cerveza","CERVEZAS","STELLA ARTOIS",0.71,6518],["7792798010639","Cerveza","CERVEZAS","STELLA ARTOIS NOIRE",0.473,4288],["7792798010578","Cerveza","CERVEZAS","STELLA ARTOIS",0.33,4345],["7792798010745","Cerveza","CERVEZAS","STELLA ARTOIS NOIRE",0.473,25728],["7792798010882","Cerveza","CERVEZAS","PATAGONIA VERA IPA",0.73,7588],["7791813420156","UNG","GASEOSAS","MIRINDA",0.5,2500],["7792798011421","Cerveza","CERVEZAS","BRAHMA DORADA",0.473,2096],["7792798011438","Cerveza","CERVEZAS","BRAHMA DORADA",0.473,12576],["7791813222057","UNG","GASEOSAS","PASO DE LOS TOROS",1.5,4300],["7791813420323","UNG","GASEOSAS","MIRINDA",0.5,2500],["7790717153801","Vinos","VINOS","NOVECENTO",0.75,5204.14],["7790717153771","Vinos","VINOS","NOVECENTO",0.75,4757.73],["7790717153795","Vinos","VINOS","CAPRICCIO",0.75,4465.98],["7791813420385","UNG","GASEOSAS","PASO DE LOS TOROS",0.5,2500],["7791813080022","UNG","GASEOSAS","PASO DE LOS TOROS",0.5,2500],["7790717153917","Vinos","VINOS","NAVE ROBINO",0.75,6627.99],["7790717153849","Vinos","VINOS","DANTE ROBINO",0.75,8045.34],["7790717153931","Vinos","VINOS","NAVE ROBINO",0.75,6627.99],["7790717153863","Vinos","VINOS","DANTE ROBINO",0.75,15184.2],["7790717153856","Vinos","VINOS","DANTE ROBINO",0.75,15184.2],["7790717153924","Vinos","VINOS","NAVE ROBINO",0.75,6627.99],["7790717153948","Vinos","VINOS","NAVE ROBINO",0.75,7996.28],["7790717153900","Vinos","VINOS","NAVE ROBINO",0.75,6627.99],["7790717153955","Vinos","VINOS","NAVE ROBINO",0.75,7996.28],["7792170110551","UNG","ISOTONICAS","GATORADE",1.25,5950],["7792170110575","UNG","ISOTONICAS","GATORADE",1.25,5950],["7792170110568","UNG","ISOTONICAS","GATORADE",1.25,5950],["7792170110704","UNG","ISOTONICAS","GATORADE",1.25,5950],["9002490258344","UNG","BEB ENERGIZANTES","RED BULL",0.25,15196],["7792798012244","Cerveza","GIFTPACK CERVEZAS","STELLA ARTOIS",0.473,31020],["7795930002097","Aguas","AGUAS","ECO DE LOS ANDES",0.85,2610.11],["7792798012701","Cerveza","CERVEZAS","STELLA ARTOIS BLANCHE",0.473,4288],["7791813111252","UNG","BEB ENERGIZANTES","ROCKSTAR",0.5,1900],["7791813000594","UNG","GASEOSAS","PEPSI BLACK",0.35,1400],["7791813000556","UNG","GASEOSAS","7 UP",0.35,1400],["7791813000563","UNG","GASEOSAS","7 UP",0.35,1400],["7791813040057","UNG","GASEOSAS","MIRINDA",0.35,1400],["7791813040088","UNG","GASEOSAS","PASO DE LOS TOROS",0.35,1400],["7791813000532","UNG","GASEOSAS","PASO DE LOS TOROS",0.35,1400],["9002490258313","UNG","BEB ENERGIZANTES","RED BULL",0.25,3799],["7791661000241","Aguas","AGUAS","GLACIAR+",0.75,3371.2],["7791661000227","Aguas","AGUAS","GLACIAR+",0.75,3371.2],["7790717154372","Vinos","VINOS","DANTE ROBINO",0.75,40935.18],["7792798013395","Cerveza","CERVEZAS","QUILMES IPA",0.473,16800],["7792798013388","Cerveza","CERVEZAS","QUILMES IPA",0.473,2800],["7792798013494","Cerveza","CERVEZAS","STELLA ARTOIS 0.0%",0.473,21012],["7792798013487","Cerveza","CERVEZAS","STELLA ARTOIS 0.0%",0.473,3502],["7792798013548","Adyacencias","VINOS","ANDES ORIGEN GUSTOSO ADY",0.74,6068.95],["7792798013531","Cerveza","CERVEZAS","BUDWEISER",0.71,17732],["7792798013357","Cerveza","CERVEZAS","BUDWEISER",0.71,4433],["7792798013500","Cerveza","CERVEZAS","STELLA ARTOIS 0.0%",0.33,21012],["7792798013470","Cerveza","CERVEZAS","STELLA ARTOIS 0.0%",0.33,3502],["7792798013678","Cerveza","CERVEZAS","QUILMES IPA",1.0,4765],["7770000000000","Cerveza","CERVEZAS","QUILMES CLASICA",1.0,4991.5],["7790717154495","Vinos","VINOS","NAVE ROBINO",3.0,19644.37],["7792798013791","Cerveza","CERVEZAS","GOOSE ISLAND",0.473,3820],["7792798013975","Cerveza","CERVEZAS","STELLA ARTOIS",0.71,6358],["7792798013982","Cerveza","CERVEZAS","STELLA ARTOIS LAGER",0.71,25432],["7792798013999","Cerveza","CERVEZAS","QUILMES BAJO CERO",1.0,4010],["7792798014354","Cerveza","CERVEZAS","GOOSE ISLAND LAGER",0.71,23548],["7792798014347","Cerveza","CERVEZAS","GOOSE ISLAND",0.71,5887],["7792798013937","Cerveza","CERVEZAS","QUILMES 1890",1.0,4010],["9002490280062","UNG","BEB ENERGIZANTES","RED BULL",0.25,15196],["7791813111351","UNG","BEB ENERGIZANTES","ROCKSTAR",1.5,3500],["7791813402039","UNG","BEBIDAS SABORIZADAS","H2Oh",0.5,2250],["7791813402022","UNG","BEBIDAS SABORIZADAS","H2Oh",0.5,2250],["7791813402015","UNG","BEBIDAS SABORIZADAS","H2Oh",0.5,2250],["7791813333029","UNG","GASEOSAS","MIRINDA",0.354,2600],["7791813050582","UNG","GASEOSAS","7 UP",0.354,2600],["7791813777021","UNG","GASEOSAS","7 UP",0.354,2600],["7791813000433","UNG","GASEOSAS","PEPSI BLACK",0.354,2600],["7791813888413","UNG","GASEOSAS","PEPSI",1.5,4300],["7791813888468","UNG","GASEOSAS","PEPSI",2.0,4750],["7791813888475","UNG","GASEOSAS","PEPSI",3.0,5650],["7791813888376","UNG","GASEOSAS","PEPSI",0.354,2600],["7791813000570","UNG","GASEOSAS","PEPSI",0.35,1400],["7791813888406","UNG","GASEOSAS","PEPSI",0.5,2500],["7791813828464","UNG","GASEOSAS","PEPSI BLACK",2.0,4750],["7791813828419","UNG","GASEOSAS","PEPSI BLACK",1.5,4300],["7791813828365","UNG","GASEOSAS","PEPSI BLACK",0.5,2500],["7791813828372","UNG","GASEOSAS","PEPSI BLACK",0.354,2600],["7791813403036","UNG","BEBIDAS SABORIZADAS","H2Oh",1.5,3200],["7791813403012","UNG","BEBIDAS SABORIZADAS","H2Oh",1.5,3200],["7791813403029","UNG","BEBIDAS SABORIZADAS","H2Oh",1.5,3200],["7792798013807","Cerveza","CERVEZAS","GOOSE ISLAND",0.473,22920],["7792798014873","Cerveza","CERVEZAS","CORONA CERO",0.33,3708],["7791813444473","UNG","GASEOSAS","7 UP",3.0,5650],["7791813444459","UNG","GASEOSAS","7 UP",2.25,5650],["7791813444411","UNG","GASEOSAS","7 UP",1.5,4300],["7791813444381","UNG","GASEOSAS","7 UP",0.5,2500],["7791813434450","UNG","GASEOSAS","7 UP FREE",2.25,5650],["7791813434412","UNG","GASEOSAS","7 UP FREE",1.5,4300],["7791813434368","UNG","GASEOSAS","7 UP FREE",0.5,2500],["7792798014750","Cerveza","CERVEZAS","CORONA",0.473,30000],["7791813800774","UNG","GASEOSAS","PASO DE LOS TOROS",0.269,2600],["7791813800750","UNG","GASEOSAS","PASO DE LOS TOROS",0.269,2600],["9002490272852","UNG","BEB ENERGIZANTES","RED BULL",0.25,15196],["7791813421320","UNG","GASEOSAS","MIRINDA",1.5,4300],["7792798002115","Cerveza","CERVEZAS","ANDES ORIGEN RUBIA",1.0,5924],["7792798001712","Cerveza","CERVEZAS","ANDES ORIGEN RUBIA",0.473,21126],["7792798014163","Cerveza","CERVEZAS","ANDES ORIGEN RUBIA",0.71,19724],["7792798999866","Cerveza","CERVEZAS","ANDES ORIGEN RUBIA",0.473,3521],["7792798014156","Cerveza","CERVEZAS","ANDES ORIGEN RUBIA",0.71,4931],["7792798014705","Cerveza","CERVEZAS","CORONA",0.473,5000],["7792798009114","Cerveza","CERVEZAS","QUILMES 0.0%",0.473,13290],["7792798009107","Cerveza","CERVEZAS","QUILMES 0.0%",0.473,2215],["7792798014835","Cerveza","CERVEZAS","QUILMES CLASICA",0.71,3966],["7790717154785","Vinos","VINOS","DANTE",0.75,13000],["7790717154761","Vinos","VINOS","DANTE",0.75,8849.87],["7790717154754","Vinos","VINOS","DANTE",0.75,8849.87],["7792798014958","Cerveza","CERVEZAS","ANDES ORIGEN RUBIA ORO",0.473,21126],["7792798014934","Cerveza","CERVEZAS","ANDES ORIGEN RUBIA ORO",0.473,3521],["7792798014972","Cerveza","CERVEZAS","ANDES ORIGEN RUBIA ORO",1.0,5924],["7792798015023","Cerveza","CERVEZAS","PATAGONIA LAGER DEL SUR",0.73,7588],["7791813222026","UNG","GASEOSAS","PASO DE LOS TOROS",0.269,2600],["7792798015061","Cerveza","CERVEZAS","BRAHMA",0.71,4199],["7792798015009","Cerveza","CERVEZAS","PATAGONIA LAGER DEL SUR",0.473,5335],["9002490269050","UNG","BEB ENERGIZANTES","RED BULL",0.25,15196],["7792798014026","Cerveza","CERVEZAS","MICHELOB ULTRA",0.473,19704],["7792798014019","Cerveza","CERVEZAS","MICHELOB ULTRA GLUTEN FREE",0.473,3284],["7791813405016","UNG","BEBIDAS SABORIZADAS","H2Oh",2.0,3300],["7791813405023","UNG","BEBIDAS SABORIZADAS","H2Oh",2.0,3300],["7791813405030","UNG","BEBIDAS SABORIZADAS","H2Oh",2.0,3300],["7792798002245","Cerveza","CERVEZAS","ANDES BLANCA",0.473,2953],["7792798015016","Cerveza","CERVEZAS","PATAGONIA LAGER DEL SUR",0.473,32010],["7790717154907","Vinos","VINOS","GRAN DANTE",0.75,50000],["7791661000333","Aguas","AGUAS","NESTLE PUREZA VITAL",6.4,7584.6],["7792798015207","Cerveza","CERVEZAS","CORONA CERO",0.33,14832],["9002490283896","UNG","BEB ENERGIZANTES","RED BULL",0.25,15196],["7790717154730","Vinos","VINOS","DANTE ROBINO",0.75,8849.87],["7790717154747","Vinos","VINOS","DANTE ROBINO",0.75,8849.87],["7792799000899","Aguas","AGUAS","NESTLE PUREZA VITAL",0.5,1881.24],["7792931000015","Aguas","AGUAS","GLACIAR",0.5,2233.15],["7792798015290","Cerveza","CERVEZAS","QUILMES BAJO CERO",0.473,1748],["7791813111443","UNG","BEB ENERGIZANTES","ROCKSTAR",0.5,1900],["7840050009737","Cerveza","CERVEZAS","MICHELOB ULTRA",0.275,3284],["7792798005871","Cerveza","CERVEZAS","BRAHMA CHOPP",0.354,2204],["7862109430934","UNG","ISOTONICAS","GATORADE",0.473,5333],["7792798015153","Cerveza","CERVEZAS","BRAHMA FT LIMON",0.473,17676],["7792798015177","Cerveza","CERVEZAS","BRAHMA FT POMELO",0.473,17676],["7791813402886","UNG","BEBIDAS SABORIZADAS","H2Oh",0.5,2250],["7791813000723","UNG","BEBIDAS SABORIZADAS","H2Oh",1.5,3200],["7791813424055","UNG","GASEOSAS","PEPSI BLACK",3.0,5650],["9002490287986","UNG","BEB ENERGIZANTES","RED BULL",0.25,15196],["7792931000039","Aguas","AGUAS","GLACIAR",2.0,3670.62],["7791661000340","Aguas","AGUAS","GLACIAR",6.4,9774.33],["9002490280055","UNG","BEB ENERGIZANTES","RED BULL",0.25,3799],["9002490288648","UNG","BEB ENERGIZANTES","RED BULL",0.25,15196],["9002490287535","UNG","BEB ENERGIZANTES","RED BULL",0.25,3799],["9002490288341","UNG","BEB ENERGIZANTES","RED BULL",0.25,3799],["7792798015344","Cerveza","CERVEZAS","CORONA CERO",0.473,3708],["7792798015351","Cerveza","CERVEZAS","CORONA CERO",0.473,22248],["7791813434016","UNG","ISOTONICAS","GATORADE",0.4,2150],["9002490284152","UNG","BEB ENERGIZANTES","RED BULL",0.25,3799],["7791813434023","UNG","ISOTONICAS","GATORADE",0.4,2150],["7791813422389","UNG","GASEOSAS","PASO DE LOS TOROS",2.0,4750],["7791813777403","UNG","GASEOSAS","7 UP",2.0,4750],["7840050009744","Cerveza","CERVEZAS","MICHELOB ULTRA",0.275,19704],["7891991304887","Cerveza","CERVEZAS","STELLA ARTOIS PURE GOLD",0.33,26766],["7791813725015","UNG","GASEOSAS","PEPSI BLACK",0.354,2600],["7792798015436","Cerveza","CERVEZAS","ANDES BLANCA",0.71,16796],["7792798014842","Cerveza","CERVEZAS","QUILMES CLASICA",0.71,15864],["7792798015405","Cerveza","CERVEZAS","STELLA ARTOIS PURE GOLD",0.473,26442],["7792798015696","Cerveza","CERVEZAS","MICHELOB ULTRA",0.71,18180],["7791813080282","UNG","GASEOSAS","7 UP",2.0,4750],["7791813421412","UNG","GASEOSAS","PASO DE LOS TOROS",2.0,4750],["7792798015429","Cerveza","CERVEZAS","ANDES BLANCA",0.71,4199],["7891991304870","Cerveza","CERVEZAS","STELLA ARTOIS PURE GOLD",0.33,4461],["7792798015511","Cerveza","CERVEZAS","QUILMES 1890",0.71,3726],["7792798015474","Cerveza","CERVEZAS","STELLA ARTOIS PURE GOLD",0.473,4407],["7792798015443","Cerveza","CERVEZAS","STELLA ARTOIS PURE GOLD",0.33,4461],["7792998015450","Cerveza","CERVEZAS","STELLA ARTOIS PURE GOLD",0.33,26766],["7792798015467","Cerveza","CERVEZAS","STELLA ARTOIS PURE GOLD",0.473,26442],["7792798013951","Cerveza","CERVEZAS","QUILMES 1890",0.473,14424],["9002490301408","UNG","BEB ENERGIZANTES","RED BULL",0.25,3799],["9002490300852","UNG","BEB ENERGIZANTES","RED BULL",0.25,15196],["9002490301415","UNG","BEB ENERGIZANTES","RED BULL",0.25,15196],["9002490301217","UNG","BEB ENERGIZANTES","RED BULL",0.25,3799],["7792798015825","Marketplace Alimentos","GIFTPACK CERVEZAS","JAGERMEISTER",0.7,70000],["7792798015504","Cerveza","CERVEZAS","MICHELOB ULTRA",0.71,4545],["7792798015610","Cerveza","CERVEZAS","FLYING FISH",0.473,19704],["7792798015597","Cerveza","CERVEZAS","FLYING FISH",0.34,3284],["7792798015573","Cerveza","CERVEZAS","QUILMES CLASICA",0.269,10992],["7792798015627","Cerveza","CERVEZAS","FLYING FISH",0.34,19704],["7792998015573","Cerveza","CERVEZAS","QUILMES CLASICA",0.269,1832],["7792798015580","Cerveza","CERVEZAS","FLYING FISH",0.473,3284],["7792798003723","Cerveza","CERVEZAS","CORONA",0.33,29358],["7791813000273","UNG","GASEOSAS","PEPSI BLACK",0.269,1750],["7791813777335","UNG","GASEOSAS","7 UP",0.269,1750],["7792798015979","Cerveza","CERVEZAS","STELLA ARTOIS PURE GOLD",0.71,26196],["7792798015962","Cerveza","CERVEZAS","STELLA ARTOIS PURE GOLD",0.71,6549],["7791813000280","UNG","GASEOSAS","PEPSI BLACK",0.269,10500],["7791813777571","UNG","GASEOSAS","7 UP",0.269,10500]
+        ];
+
+        // Normalización de texto para búsqueda tolerante a acentos, mayúsculas y espacios extra
+        function normalizeText(str) {
+            return String(str || '')
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .toLowerCase()
+                .replace(/\s+/g, ' ')
+                .trim();
+        }
+
+        // Transformar array crudo en objetos estructurados con cadena de búsqueda pre-normalizada
+        const PRODUCTS = RAW_DATA.map((item, idx) => {
+            const ean = String(item[0]).trim();
+            const negocio = String(item[1]).trim();
+            const categoria = String(item[2]).trim();
+            const marca = String(item[3]).trim();
+            const calibre = Number(item[4]);
+            const ptc = Number(item[5]);
+
+            const mlVal = calibre < 1 ? Math.round(calibre * 1000) : null;
+            const calibreSearchTokens = [
+                String(calibre),
+                String(calibre).replace('.', ','),
+                `${calibre}l`,
+                `${calibre}lts`,
+                mlVal ? `${mlVal}` : '',
+                mlVal ? `${mlVal}ml` : '',
+                mlVal ? `${mlVal} ml` : ''
+            ].filter(Boolean).join(' ');
+
+            return {
+                uid: `sku_${idx}_${ean}`,
+                ean,
+                negocio,
+                categoria,
+                marca,
+                calibre,
+                precio: ptc,
+                defaultPrecio: ptc,
+                searchBlob: normalizeText(`${ean} ${negocio} ${categoria} ${marca} ${calibreSearchTokens}`)
+            };
+        });
+
+        // Pestañas de Negocio generadas dinámicamente
+        const NEGOCIOS = ['Todos', ...new Set(PRODUCTS.map(p => p.negocio))];
+
+        // =========================================================================
+        // ESTADO Y PERSISTENCIA (CLAVE NUEVA: disco_ldp_smk3_v3)
+        // =========================================================================
+        const STORAGE_KEY = 'disco_ldp_smk3_v3';
+        const DEFAULT_BUDGET = 142504;
+
+        let state = {
+            budget: DEFAULT_BUDGET,
+            cart: {},
+            customPrices: {},
+            selectedNegocio: 'Todos',
+            selectedSubcat: 'Todas',
+            selectedMarca: 'Todas',
+            searchQuery: ''
+        };
+
+        let pendingConfirmAction = null;
+        let editingPriceUid = null;
+
+        // Estado del Escáner de Tickets
+        let currentTicketBase64 = null;
+        let currentTicketMimeType = 'image/jpeg';
+        let scannedMatchedItems = [];
+        let scannedUnmatchedEans = [];
+
+        // =========================================================================
+        // FORMATEO DE MONEDA Y CALIBRE
+        // =========================================================================
+        function formatARS(amount) {
+            const hasDecimals = Math.abs(amount % 1) > 0.001;
+            return '$ ' + Number(amount).toLocaleString('es-AR', {
+                minimumFractionDigits: hasDecimals ? 2 : 0,
+                maximumFractionDigits: hasDecimals ? 2 : 0
+            });
+        }
+
+        function formatCalibre(cal) {
+            const n = Number(cal);
+            if (isNaN(n)) return `${cal} Lts`;
+            if (n < 1) {
+                const ml = Math.round(n * 1000);
+                return `${n} Lts (${ml} ml)`;
+            }
+            return n === 1 ? '1.0 Litro' : `${n} Lts`;
+        }
+
+        // =========================================================================
+        // CARGA Y GUARDADO EN LOCALSTORAGE
+        // =========================================================================
+        function loadState() {
+            try {
+                const saved = localStorage.getItem(STORAGE_KEY);
+                if (saved) {
+                    const parsed = JSON.parse(saved);
+                    if (typeof parsed.budget === 'number' && !isNaN(parsed.budget)) {
+                        state.budget = parsed.budget;
+                    }
+                    if (parsed.cart && typeof parsed.cart === 'object') {
+                        state.cart = parsed.cart;
+                    }
+                    if (parsed.customPrices && typeof parsed.customPrices === 'object') {
+                        state.customPrices = parsed.customPrices;
+                        PRODUCTS.forEach(p => {
+                            if (typeof state.customPrices[p.uid] === 'number') {
+                                p.precio = state.customPrices[p.uid];
+                            }
+                        });
+                    }
+                }
+            } catch (e) {
+                console.error('Error cargando estado local:', e);
+            }
+            document.getElementById('initial-budget-input').value = state.budget;
+        }
+
+        function saveState() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify({
+                    budget: state.budget,
+                    cart: state.cart,
+                    customPrices: state.customPrices
+                }));
+            } catch (e) {
+                console.error('Error guardando estado local:', e);
+            }
+        }
+
+        // =========================================================================
+        // CONTROL DE PRESUPUESTO Y CÁLCULOS FINANCIEROS
+        // =========================================================================
+        function updateBudget(val) {
+            const parsed = parseFloat(val);
+            state.budget = isNaN(parsed) || parsed < 0 ? 0 : parsed;
+            saveState();
+            updateFinancialSummary();
+            renderCart();
+        }
+
+        function calculateCartTotals() {
+            let totalSpent = 0;
+            let totalUnits = 0;
+
+            for (const [uid, qty] of Object.entries(state.cart)) {
+                const product = PRODUCTS.find(p => p.uid === uid);
+                if (product && qty > 0) {
+                    totalSpent += product.precio * qty;
+                    totalUnits += qty;
+                }
+            }
+            return { totalSpent, totalUnits };
+        }
+
+        function updateFinancialSummary() {
+            const { totalSpent, totalUnits } = calculateCartTotals();
+            const remaining = state.budget - totalSpent;
+
+            document.getElementById('total-spent-display').textContent = formatARS(totalSpent);
+            document.getElementById('cart-count-badge').textContent = `${totalUnits} ${totalUnits === 1 ? 'unid.' : 'unids.'}`;
+            document.getElementById('remaining-balance-display').textContent = formatARS(remaining);
+
+            document.getElementById('mobile-remaining-text').textContent = formatARS(remaining);
+            document.getElementById('mobile-spent-text').textContent = formatARS(totalSpent);
+            document.getElementById('mobile-cart-count').textContent = totalUnits;
+
+            const remCard = document.getElementById('remaining-card');
+            const remLabel = document.getElementById('remaining-label');
+            const remDisplay = document.getElementById('remaining-balance-display');
+            const remIcon = document.getElementById('remaining-icon');
+            const progressBar = document.getElementById('budget-progress-bar');
+            const statusText = document.getElementById('budget-status-text');
+            const mobileRemText = document.getElementById('mobile-remaining-text');
+
+            let pct = state.budget > 0 ? (totalSpent / state.budget) * 100 : (totalSpent > 0 ? 100 : 0);
+            const clampedPct = Math.min(pct, 100);
+            progressBar.style.width = `${clampedPct}%`;
+            document.getElementById('progress-text').textContent = `${Math.round(pct)}% del saldo utilizado`;
+
+            if (remaining < 0) {
+                remCard.className = 'bg-red-50 p-3 rounded-2xl border border-red-300 transition-colors duration-300';
+                remLabel.className = 'text-[11px] font-bold text-red-700 uppercase tracking-wider';
+                remDisplay.className = 'text-lg sm:text-2xl font-extrabold text-red-700 truncate';
+                remIcon.className = 'ph-fill ph-warning-octagon text-red-600 text-lg';
+                progressBar.className = 'bg-red-600 h-2.5 rounded-full transition-all duration-300';
+                statusText.className = 'font-bold text-red-600';
+                statusText.textContent = `Excedido por ${formatARS(Math.abs(remaining))}`;
+                mobileRemText.className = 'font-bold text-red-400';
+            } else if (state.budget > 0 && remaining <= state.budget * 0.20) {
+                remCard.className = 'bg-amber-50 p-3 rounded-2xl border border-amber-300 transition-colors duration-300';
+                remLabel.className = 'text-[11px] font-bold text-amber-800 uppercase tracking-wider';
+                remDisplay.className = 'text-lg sm:text-2xl font-extrabold text-amber-800 truncate';
+                remIcon.className = 'ph-fill ph-warning text-amber-600 text-lg';
+                progressBar.className = 'bg-amber-500 h-2.5 rounded-full transition-all duration-300';
+                statusText.className = 'font-bold text-amber-700';
+                statusText.textContent = 'Saldo bajo (< 20%)';
+                mobileRemText.className = 'font-bold text-amber-400';
+            } else {
+                remCard.className = 'bg-emerald-50 p-3 rounded-2xl border border-emerald-200 transition-colors duration-300';
+                remLabel.className = 'text-[11px] font-bold text-emerald-700 uppercase tracking-wider';
+                remDisplay.className = 'text-lg sm:text-2xl font-extrabold text-emerald-700 truncate';
+                remIcon.className = 'ph-fill ph-check-circle text-emerald-600 text-lg';
+                progressBar.className = 'bg-emerald-500 h-2.5 rounded-full transition-all duration-300';
+                statusText.className = 'font-semibold text-emerald-600';
+                statusText.textContent = 'Margen disponible';
+                mobileRemText.className = 'font-bold text-emerald-400';
+            }
+        }
+
+        // =========================================================================
+        // MOTOR DE FILTRADO INTELIGENTE (ANTI-PANTALLA VACÍA)
+        // =========================================================================
+        function handleSearchInput(val) {
+            state.searchQuery = val;
+            renderCatalog();
+        }
+
+        function renderNegocioTabs() {
+            const container = document.getElementById('negocio-tabs');
+            container.innerHTML = NEGOCIOS.map(neg => {
+                const count = neg === 'Todos'
+                    ? PRODUCTS.length
+                    : PRODUCTS.filter(p => p.negocio === neg).length;
+                const isActive = state.selectedNegocio === neg;
+                const activeClasses = isActive
+                    ? 'bg-brand-primary text-white shadow-xs border-brand-primary'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200 border-transparent';
+                const badgeClasses = isActive
+                    ? 'bg-white/25 text-white'
+                    : 'bg-slate-200/80 text-slate-600';
+
+                return `
+                    <button onclick="selectNegocio('${neg.replace(/'/g, "\\'")}')"
+                        class="px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition border flex items-center gap-1.5 cursor-pointer ${activeClasses}">
+                        <span>${neg}</span>
+                        <span class="text-[10px] px-1.5 py-0.2 rounded-full ${badgeClasses}">${count}</span>
+                    </button>
+                `;
+            }).join('');
+        }
+
+        function updateSecondaryDropdowns() {
+            const subcatSelect = document.getElementById('subcat-select');
+            const marcaSelect = document.getElementById('marca-select');
+
+            // Todas las marcas y categorías de los 303 productos siempre accesibles
+            // con contador contextual o total para evitar que queden ocultas
+            const allMarcas = [...new Set(PRODUCTS.map(p => p.marca))].sort((a, b) => a.localeCompare(b));
+            const allSubcats = [...new Set(PRODUCTS.map(p => p.categoria))].sort((a, b) => a.localeCompare(b));
+
+            marcaSelect.innerHTML = `<option value="Todas">Todas las marcas (${allMarcas.length})</option>` +
+                allMarcas.map(m => {
+                    const countInNegocio = state.selectedNegocio === 'Todos'
+                        ? PRODUCTS.filter(p => p.marca === m).length
+                        : PRODUCTS.filter(p => p.marca === m && p.negocio === state.selectedNegocio).length;
+                    const totalBrand = PRODUCTS.filter(p => p.marca === m).length;
+                    const label = (state.selectedNegocio !== 'Todos' && countInNegocio === 0)
+                        ? `${m} (${totalBrand} — en otro negocio)`
+                        : `${m} (${countInNegocio > 0 ? countInNegocio : totalBrand})`;
+                    return `<option value="${m.replace(/"/g, '&quot;')}">${label}</option>`;
+                }).join('');
+            marcaSelect.value = state.selectedMarca;
+
+            subcatSelect.innerHTML = `<option value="Todas">Todas las categorías (${allSubcats.length})</option>` +
+                allSubcats.map(s => {
+                    const countInNegocio = state.selectedNegocio === 'Todos'
+                        ? PRODUCTS.filter(p => p.categoria === s).length
+                        : PRODUCTS.filter(p => p.categoria === s && p.negocio === state.selectedNegocio).length;
+                    const totalSubcat = PRODUCTS.filter(p => p.categoria === s).length;
+                    const label = (state.selectedNegocio !== 'Todos' && countInNegocio === 0)
+                        ? `${s} (${totalSubcat} — en otro negocio)`
+                        : `${s} (${countInNegocio > 0 ? countInNegocio : totalSubcat})`;
+                    return `<option value="${s.replace(/"/g, '&quot;')}">${label}</option>`;
+                }).join('');
+            subcatSelect.value = state.selectedSubcat;
+        }
+
+        function selectNegocio(neg) {
+            state.selectedNegocio = neg;
+
+            // Si había una marca seleccionada que no existe en este nuevo negocio, limpiar marca para evitar 0 resultados
+            if (neg !== 'Todos' && state.selectedMarca !== 'Todas') {
+                const exists = PRODUCTS.some(p => p.negocio === neg && p.marca === state.selectedMarca);
+                if (!exists) {
+                    state.selectedMarca = 'Todas';
+                }
+            }
+            // Si había una categoría seleccionada que no existe en este nuevo negocio, limpiar categoría
+            if (neg !== 'Todos' && state.selectedSubcat !== 'Todas') {
+                const existsSub = PRODUCTS.some(p => p.negocio === neg && p.categoria === state.selectedSubcat);
+                if (!existsSub) {
+                    state.selectedSubcat = 'Todas';
+                }
+            }
+
+            renderNegocioTabs();
+            updateSecondaryDropdowns();
+            renderCatalog();
+        }
+
+        function selectMarca(marca) {
+            state.selectedMarca = marca;
+
+            if (marca !== 'Todas') {
+                // Verificar si la combinación actual con Negocio / Categoría arroja 0 coincidencias
+                const matchesCurrentNegocio = state.selectedNegocio === 'Todos' ||
+                    PRODUCTS.some(p => p.marca === marca && p.negocio === state.selectedNegocio);
+
+                if (!matchesCurrentNegocio) {
+                    state.selectedNegocio = 'Todos';
+                    showToast(`Negocio cambiado a "Todos" para mostrar ${marca}`, 'info');
+                }
+
+                const matchesCurrentSubcat = state.selectedSubcat === 'Todas' ||
+                    PRODUCTS.some(p => p.marca === marca && p.categoria === state.selectedSubcat);
+
+                if (!matchesCurrentSubcat) {
+                    state.selectedSubcat = 'Todas';
+                }
+            }
+
+            renderNegocioTabs();
+            updateSecondaryDropdowns();
+            renderCatalog();
+        }
+
+        function selectSubcategory(subcat) {
+            state.selectedSubcat = subcat;
+
+            if (subcat !== 'Todas') {
+                const matchesCurrentNegocio = state.selectedNegocio === 'Todos' ||
+                    PRODUCTS.some(p => p.categoria === subcat && p.negocio === state.selectedNegocio);
+
+                if (!matchesCurrentNegocio) {
+                    state.selectedNegocio = 'Todos';
+                    showToast(`Negocio cambiado a "Todos" para mostrar ${subcat}`, 'info');
+                }
+
+                const matchesCurrentMarca = state.selectedMarca === 'Todas' ||
+                    PRODUCTS.some(p => p.categoria === subcat && p.marca === state.selectedMarca);
+
+                if (!matchesCurrentMarca) {
+                    state.selectedMarca = 'Todas';
+                }
+            }
+
+            renderNegocioTabs();
+            updateSecondaryDropdowns();
+            renderCatalog();
+        }
+
+        function clearSearch() {
+            const input = document.getElementById('search-input');
+            input.value = '';
+            state.searchQuery = '';
+            renderCatalog();
+            input.focus();
+        }
+
+        function resetFilters() {
+            state.selectedNegocio = 'Todos';
+            state.selectedSubcat = 'Todas';
+            state.selectedMarca = 'Todas';
+            state.searchQuery = '';
+            document.getElementById('search-input').value = '';
+            renderNegocioTabs();
+            updateSecondaryDropdowns();
+            renderCatalog();
+        }
+
+        function renderCatalog() {
+            const rawSearch = document.getElementById('search-input').value;
+            const normQuery = normalizeText(rawSearch);
+            const clearBtn = document.getElementById('clear-search-btn');
+            const resetFiltersBtn = document.getElementById('reset-filters-btn');
+            const globalNotice = document.getElementById('global-search-notice');
+
+            clearBtn.classList.toggle('hidden', rawSearch.length === 0);
+
+            const hasActiveDropdownFilter = state.selectedNegocio !== 'Todos' || state.selectedSubcat !== 'Todas' || state.selectedMarca !== 'Todas';
+            const hasAnyFilter = hasActiveDropdownFilter || normQuery.length > 0;
+            resetFiltersBtn.classList.toggle('hidden', !hasAnyFilter);
+
+            // Tokenizar la búsqueda por espacios para coincidencia multi-palabra (ej: "stella 473" o "pepsi 2.25")
+            const queryTokens = normQuery ? normQuery.split(' ').filter(Boolean) : [];
+
+            const matchesSearch = (p) => {
+                if (queryTokens.length === 0) return true;
+                return queryTokens.every(token => p.searchBlob.includes(token));
+            };
+
+            // Primero filtrar respetando los selectores activos
+            let filtered = PRODUCTS.filter(p => {
+                const matchNegocio = state.selectedNegocio === 'Todos' || p.negocio === state.selectedNegocio;
+                const matchSubcat = state.selectedSubcat === 'Todas' || p.categoria === state.selectedSubcat;
+                const matchMarca = state.selectedMarca === 'Todas' || p.marca === state.selectedMarca;
+                return matchNegocio && matchSubcat && matchMarca && matchesSearch(p);
+            });
+
+            // BÚSQUEDA GLOBAL AUTOMÁTICA: Si el usuario escribió en el buscador y la pestaña previa bloqueó los resultados,
+            // buscar globalmente en los 303 productos para que NUNCA quede vacío si el término existe.
+            let usedGlobalFallback = false;
+            if (filtered.length === 0 && queryTokens.length > 0 && hasActiveDropdownFilter) {
+                const globalMatches = PRODUCTS.filter(matchesSearch);
+                if (globalMatches.length > 0) {
+                    filtered = globalMatches;
+                    usedGlobalFallback = true;
+                }
+            }
+
+            globalNotice.classList.toggle('hidden', !usedGlobalFallback);
+
+            document.getElementById('catalog-count').textContent = `${filtered.length} de ${PRODUCTS.length}`;
+            const grid = document.getElementById('catalog-grid');
+            const emptyState = document.getElementById('empty-catalog-state');
+
+            if (filtered.length === 0) {
+                grid.innerHTML = '';
+                emptyState.classList.remove('hidden');
+                return;
+            }
+
+            emptyState.classList.add('hidden');
+            grid.innerHTML = filtered.map(product => {
+                const qtyInCart = state.cart[product.uid] || 0;
+                const isModifiedPrice = product.precio !== product.defaultPrecio;
+
+                let negocioColor = 'bg-slate-100 text-slate-700 border-slate-200';
+                if (product.negocio === 'Cerveza') negocioColor = 'bg-amber-50 text-amber-800 border-amber-200';
+                if (product.negocio === 'UNG') negocioColor = 'bg-blue-50 text-blue-800 border-blue-200';
+                if (product.negocio === 'Aguas') negocioColor = 'bg-cyan-50 text-cyan-800 border-cyan-200';
+                if (product.negocio === 'Vinos') negocioColor = 'bg-purple-50 text-purple-800 border-purple-200';
+                if (product.negocio === 'Adyacencias') negocioColor = 'bg-rose-50 text-rose-800 border-rose-200';
+                if (product.negocio === 'Marketplace Alimentos') negocioColor = 'bg-emerald-50 text-emerald-800 border-emerald-200';
+
+                return `
+                    <div class="bg-white rounded-2xl p-3.5 border ${qtyInCart > 0 ? 'border-brand-primary ring-1 ring-red-100' : 'border-slate-200'} shadow-2xs hover:shadow-md transition flex flex-col justify-between">
+                        <div>
+                            <!-- Negocio + Subcategoría + EAN -->
+                            <div class="flex items-center justify-between gap-2 mb-2">
+                                <div class="flex items-center gap-1.5 flex-wrap">
+                                    <span class="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md border ${negocioColor}">
+                                        ${product.negocio}
+                                    </span>
+                                    <span class="text-[10px] font-semibold text-slate-500">
+                                        ${product.categoria}
+                                    </span>
+                                </div>
+                                <button onclick="copyEAN('${product.ean}')" class="inline-flex items-center gap-1 font-mono text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 px-2 py-0.5 rounded-md transition cursor-pointer" title="Copiar código EAN">
+                                    <i class="ph ph-barcode text-slate-500"></i>
+                                    <span>${product.ean}</span>
+                                </button>
+                            </div>
+
+                            <!-- Marca + Calibre (Lts/Un) -->
+                            <div class="mb-3">
+                                <h3 class="font-extrabold text-slate-900 text-sm sm:text-base leading-snug">
+                                    ${product.marca}
+                                </h3>
+                                <div class="mt-1 inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-200/80">
+                                    <i class="ph-bold ph-drop text-brand-primary"></i>
+                                    <span>Calibre: <strong class="text-slate-900">${formatCalibre(product.calibre)}</strong></span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Precio PTC y Controles de Descuento -->
+                        <div class="pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2">
+                            <div>
+                                <div class="flex items-center gap-1">
+                                    <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Precio PTC</span>
+                                    ${isModifiedPrice ? '<span class="text-[9px] font-bold bg-amber-100 text-amber-800 px-1.5 rounded">Editado</span>' : ''}
+                                </div>
+                                <div class="flex items-center gap-1.5">
+                                    <span class="text-base sm:text-lg font-extrabold text-slate-900">${formatARS(product.precio)}</span>
+                                    <button onclick="openEditPriceModal('${product.uid}')" class="text-slate-400 hover:text-brand-primary p-1 rounded-lg transition" title="Editar precio PTC">
+                                        <i class="ph-bold ph-pencil-simple text-xs"></i>
+                                    </button>
+                                </div>
+                            </div>
+
+                            ${qtyInCart === 0 ? `
+                                <button onclick="addToCart('${product.uid}')" class="bg-brand-primary hover:bg-brand-dark active:scale-95 text-white font-bold text-xs px-3.5 py-2.5 rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer">
+                                    <i class="ph-bold ph-plus"></i>
+                                    <span>Descontar</span>
+                                </button>
+                            ` : `
+                                <div class="flex items-center bg-slate-900 text-white rounded-xl p-1 shadow-xs">
+                                    <button onclick="updateQuantity('${product.uid}', -1)" class="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-slate-700 active:scale-90 transition cursor-pointer" aria-label="Restar unidad">
+                                        <i class="ph-bold ph-minus text-xs"></i>
+                                    </button>
+                                    <span class="w-8 text-center font-extrabold text-xs sm:text-sm">${qtyInCart}</span>
+                                    <button onclick="updateQuantity('${product.uid}', 1)" class="w-8 h-8 flex items-center justify-center rounded-lg bg-brand-primary hover:bg-brand-dark active:scale-90 transition cursor-pointer" aria-label="Sumar unidad">
+                                        <i class="ph-bold ph-plus text-xs"></i>
+                                    </button>
+                                </div>
+                            `}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // =========================================================================
+        // EDICIÓN RÁPIDA DE PRECIO PTC POR SKU
+        // =========================================================================
+        function openEditPriceModal(uid) {
+            const product = PRODUCTS.find(p => p.uid === uid);
+            if (!product) return;
+            editingPriceUid = uid;
+            document.getElementById('edit-price-product-info').innerHTML = `
+                <strong class="text-slate-900">${product.marca}</strong> · ${formatCalibre(product.calibre)}<br>
+                <span class="font-mono text-[11px] text-slate-500">EAN: ${product.ean} | Original: ${formatARS(product.defaultPrecio)}</span>
+            `;
+            const input = document.getElementById('edit-price-input');
+            input.value = product.precio;
+            const modal = document.getElementById('edit-price-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            setTimeout(() => input.focus(), 50);
+        }
+
+        function closeEditPriceModal() {
+            editingPriceUid = null;
+            const modal = document.getElementById('edit-price-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function saveEditedPrice() {
+            if (!editingPriceUid) return;
+            const product = PRODUCTS.find(p => p.uid === editingPriceUid);
+            const val = parseFloat(document.getElementById('edit-price-input').value);
+            if (product && !isNaN(val) && val >= 0) {
+                product.precio = val;
+                if (val === product.defaultPrecio) {
+                    delete state.customPrices[product.uid];
+                } else {
+                    state.customPrices[product.uid] = val;
+                }
+                saveState();
+                renderCatalog();
+                renderCart();
+                updateFinancialSummary();
+                showToast(`Precio PTC actualizado a ${formatARS(val)}`, 'success');
+            }
+            closeEditPriceModal();
+        }
+
+        function restoreSingleDefaultPrice() {
+            if (!editingPriceUid) return;
+            const product = PRODUCTS.find(p => p.uid === editingPriceUid);
+            if (product) {
+                product.precio = product.defaultPrecio;
+                delete state.customPrices[product.uid];
+                saveState();
+                renderCatalog();
+                renderCart();
+                updateFinancialSummary();
+                showToast(`Precio original restaurado (${formatARS(product.defaultPrecio)})`, 'info');
+            }
+            closeEditPriceModal();
+        }
+
+        // =========================================================================
+        // GESTIÓN DEL CHANGUITO / DETALLE DE DESCUENTOS
+        // =========================================================================
+        function addToCart(uid) {
+            const product = PRODUCTS.find(p => p.uid === uid);
+            if (!product) return;
+
+            state.cart[uid] = (state.cart[uid] || 0) + 1;
+            saveState();
+            renderCatalog();
+            renderCart();
+            updateFinancialSummary();
+            showToast(`Descontado: ${product.marca} (${formatCalibre(product.calibre)}) - ${formatARS(product.precio)}`, 'success');
+        }
+
+        function updateQuantity(uid, delta) {
+            const current = state.cart[uid] || 0;
+            const next = current + delta;
+
+            if (next <= 0) {
+                delete state.cart[uid];
+            } else {
+                state.cart[uid] = next;
+            }
+
+            saveState();
+            renderCatalog();
+            renderCart();
+            updateFinancialSummary();
+        }
+
+        function removeFromCart(uid) {
+            delete state.cart[uid];
+            saveState();
+            renderCatalog();
+            renderCart();
+            updateFinancialSummary();
+        }
+
+        function clearCart() {
+            state.cart = {};
+            saveState();
+            renderCatalog();
+            renderCart();
+            updateFinancialSummary();
+            showToast('Se vació el detalle de descuentos.', 'info');
+        }
+
+        function renderCart() {
+            const container = document.getElementById('cart-items-container');
+            const footer = document.getElementById('cart-footer');
+            const clearBtn = document.getElementById('clear-cart-btn');
+            const copyBtn = document.getElementById('copy-cart-btn');
+
+            const entries = Object.entries(state.cart)
+                .map(([uid, qty]) => ({ product: PRODUCTS.find(p => p.uid === uid), qty }))
+                .filter(item => item.product && item.qty > 0);
+
+            if (entries.length === 0) {
+                footer.classList.add('hidden');
+                clearBtn.classList.add('hidden');
+                copyBtn.classList.add('hidden');
+                container.innerHTML = `
+                    <div class="py-10 text-center">
+                        <div class="w-12 h-12 bg-slate-100 text-slate-400 rounded-full flex items-center justify-center mx-auto mb-3">
+                            <i class="ph ph-receipt text-2xl"></i>
+                        </div>
+                        <p class="text-sm font-bold text-slate-600">Sin productos descontados</p>
+                        <p class="text-xs text-slate-400 mt-1 max-w-[240px] mx-auto">
+                            Tocá <strong>"Descontar"</strong> en cualquier producto o usá <strong>"Escanear Ticket"</strong>.
+                        </p>
+                    </div>
+                `;
+                return;
+            }
+
+            footer.classList.remove('hidden');
+            clearBtn.classList.remove('hidden');
+            copyBtn.classList.remove('hidden');
+
+            container.innerHTML = entries.map(({ product, qty }) => {
+                const subtotal = product.precio * qty;
+                return `
+                    <div class="py-3 flex items-start justify-between gap-2.5">
+                        <div class="flex-1 min-w-0">
+                            <div class="flex items-center gap-1.5">
+                                <span class="text-[10px] font-bold uppercase px-1.5 py-0.2 rounded bg-slate-100 text-slate-600">${product.negocio}</span>
+                                <span class="font-mono text-[10px] text-slate-400">${product.ean}</span>
+                            </div>
+                            <div class="font-bold text-xs sm:text-sm text-slate-800 truncate mt-0.5" title="${product.marca}">
+                                ${product.marca}
+                            </div>
+                            <div class="text-[11px] text-slate-500">
+                                ${formatCalibre(product.calibre)} · ${formatARS(product.precio)} c/u
+                            </div>
+                        </div>
+
+                        <div class="flex flex-col items-end gap-1.5 shrink-0">
+                            <span class="font-extrabold text-xs sm:text-sm text-slate-900">${formatARS(subtotal)}</span>
+                            <div class="flex items-center gap-1">
+                                <button onclick="updateQuantity('${product.uid}', -1)" class="w-6 h-6 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center text-xs font-bold cursor-pointer">
+                                    -
+                                </button>
+                                <span class="w-5 text-center text-xs font-bold text-slate-800">${qty}</span>
+                                <button onclick="updateQuantity('${product.uid}', 1)" class="w-6 h-6 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center text-xs font-bold cursor-pointer">
+                                    +
+                                </button>
+                                <button onclick="removeFromCart('${product.uid}')" class="w-6 h-6 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center ml-0.5 cursor-pointer" title="Quitar">
+                                    <i class="ph ph-trash text-xs"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            const { totalSpent } = calculateCartTotals();
+            const remaining = state.budget - totalSpent;
+            document.getElementById('cart-footer-total').textContent = formatARS(totalSpent);
+            const footerRem = document.getElementById('cart-footer-remaining');
+            footerRem.textContent = formatARS(remaining);
+            footerRem.className = remaining < 0
+                ? 'font-extrabold text-red-600 text-sm'
+                : 'font-extrabold text-emerald-600 text-sm';
+        }
+
+        // =========================================================================
+        // ESCÁNER DE TICKETS POR FOTO / CÁMARA CON RECONOCIMIENTO ÓPTICO IA
+        // =========================================================================
+        function openTicketScannerModal() {
+            const modal = document.getElementById('ticket-scanner-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeTicketScannerModal() {
+            const modal = document.getElementById('ticket-scanner-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function resetScannerSelection() {
+            currentTicketBase64 = null;
+            scannedMatchedItems = [];
+            scannedUnmatchedEans = [];
+
+            document.getElementById('ticket-camera-input').value = '';
+            document.getElementById('ticket-gallery-input').value = '';
+            document.getElementById('scanner-upload-zone').classList.remove('hidden');
+            document.getElementById('scanner-preview-container').classList.add('hidden');
+            document.getElementById('scanner-loading-state').classList.add('hidden');
+            document.getElementById('scanner-error-state').classList.add('hidden');
+            document.getElementById('scanner-results-state').classList.add('hidden');
+            document.getElementById('scanner-modal-footer').classList.add('hidden');
+        }
+
+        function compressImageFile(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        const maxDim = 1600;
+                        let width = img.width;
+                        let height = img.height;
+
+                        if (width > maxDim || height > maxDim) {
+                            if (width > height) {
+                                height = Math.round((height * maxDim) / width);
+                                width = maxDim;
+                            } else {
+                                width = Math.round((width * maxDim) / height);
+                                height = maxDim;
+                            }
+                        }
+
+                        const canvas = document.createElement('canvas');
+                        canvas.width = width;
+                        canvas.height = height;
+                        const ctx = canvas.getContext('2d');
+                        ctx.drawImage(img, 0, 0, width, height);
+
+                        const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+                        const base64Data = dataUrl.split(',')[1];
+                        resolve({ dataUrl, base64Data, mimeType: 'image/jpeg' });
+                    };
+                    img.onerror = () => reject(new Error('No se pudo cargar la imagen seleccionada.'));
+                    img.src = e.target.result;
+                };
+                reader.onerror = () => reject(new Error('Error leyendo el archivo de imagen.'));
+                reader.readAsDataURL(file);
+            });
+        }
+
+        async function handleTicketImageSelected(event) {
+            const file = event.target.files && event.target.files[0];
+            if (!file) return;
+
+            try {
+                const compressed = await compressImageFile(file);
+                currentTicketBase64 = compressed.base64Data;
+                currentTicketMimeType = compressed.mimeType;
+
+                document.getElementById('ticket-preview-img').src = compressed.dataUrl;
+                document.getElementById('scanner-upload-zone').classList.add('hidden');
+                document.getElementById('scanner-preview-container').classList.remove('hidden');
+
+                await analyzeTicketWithGemini();
+            } catch (err) {
+                console.error(err);
+                showToast('Error al procesar la foto del ticket.', 'warning');
+            }
+        }
+
+        function retryTicketAnalysis() {
+            if (currentTicketBase64) {
+                analyzeTicketWithGemini();
+            }
+        }
+
+        async function analyzeTicketWithGemini() {
+            const loadingEl = document.getElementById('scanner-loading-state');
+            const errorEl = document.getElementById('scanner-error-state');
+            const resultsEl = document.getElementById('scanner-results-state');
+            const footerEl = document.getElementById('scanner-modal-footer');
+
+            loadingEl.classList.remove('hidden');
+            errorEl.classList.add('hidden');
+            resultsEl.classList.add('hidden');
+            footerEl.classList.add('hidden');
+
+            const apiKey = "";
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`;
+
+            const promptText = `Analizá esta imagen de un ticket o factura de supermercado/compra.
+Extraé TODOS los códigos de barras EAN (generalmente de 13 dígitos empezando con 779, 900, 789, 784, 786, 773, etc., o de 8 dígitos como 90415418 / 90435225) que figuren en los renglones de productos, junto con la cantidad comprada de cada uno.
+Reglas:
+1. Si un mismo EAN aparece varias veces en distintos renglones, devolvelo con su cantidad o en entradas separadas.
+2. Si un renglón indica multiplicador (ej: "2 x", "3 UN", "4,000 x"), devolvé esa cantidad entera en "qty". Si no especifica multiplicador, "qty" debe ser 1.
+3. Limpiá el código EAN dejando únicamente dígitos numéricos sin espacios ni guiones.
+4. Ignorá códigos de CAI, CUIT, número de ticket, fecha o totales monetarios.`;
+
+            const payload = {
+                contents: [{
+                    role: "user",
+                    parts: [
+                        { text: promptText },
+                        {
+                            inlineData: {
+                                mimeType: currentTicketMimeType,
+                                data: currentTicketBase64
+                            }
+                        }
+                    ]
+                }],
+                generationConfig: {
+                    responseMimeType: "application/json",
+                    responseSchema: {
+                        type: "OBJECT",
+                        properties: {
+                            items: {
+                                type: "ARRAY",
+                                description: "Lista de códigos EAN detectados en el ticket con su cantidad",
+                                items: {
+                                    type: "OBJECT",
+                                    properties: {
+                                        ean: { type: "STRING", description: "Código EAN numérico limpio" },
+                                        qty: { type: "INTEGER", description: "Cantidad de unidades compradas" },
+                                        raw_label: { type: "STRING", description: "Descripción breve impresa en el ticket si es visible" }
+                                    },
+                                    required: ["ean", "qty"]
+                                }
+                            }
+                        },
+                        required: ["items"]
+                    }
+                }
+            };
+
+            try {
+                const response = await fetchWithRetry(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                if (!response.ok) {
+                    throw new Error(`Error HTTP ${response.status} al analizar el ticket.`);
+                }
+
+                const data = await response.json();
+                const rawJsonText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+                if (!rawJsonText) {
+                    throw new Error('La respuesta del lector óptico vino vacía.');
+                }
+
+                const parsed = JSON.parse(rawJsonText);
+                const detectedItems = Array.isArray(parsed.items) ? parsed.items : [];
+
+                processDetectedTicketItems(detectedItems);
+            } catch (err) {
+                console.error('Error escaneando ticket:', err);
+                loadingEl.classList.add('hidden');
+                errorEl.classList.remove('hidden');
+                document.getElementById('scanner-error-text').textContent =
+                    'No se pudieron leer los códigos EAN del ticket. Verificá la iluminación e intentá nuevamente.';
+            }
+        }
+
+        async function fetchWithRetry(url, options, maxRetries = 3) {
+            const delays = [1000, 2000, 4000];
+            for (let attempt = 0; attempt <= maxRetries; attempt++) {
+                try {
+                    const res = await fetch(url, options);
+                    if (res.ok || attempt === maxRetries) return res;
+                } catch (err) {
+                    if (attempt === maxRetries) throw err;
+                }
+                await new Promise(r => setTimeout(r, delays[attempt]));
+            }
+        }
+
+        function processDetectedTicketItems(detectedItems) {
+            const loadingEl = document.getElementById('scanner-loading-state');
+            const resultsEl = document.getElementById('scanner-results-state');
+            const footerEl = document.getElementById('scanner-modal-footer');
+
+            loadingEl.classList.add('hidden');
+            resultsEl.classList.remove('hidden');
+
+            const matchedMap = new Map();
+            const unmatchedMap = new Map();
+
+            detectedItems.forEach(entry => {
+                const cleanEan = String(entry.ean || '').replace(/\D/g, '');
+                const qty = Math.max(1, parseInt(entry.qty, 10) || 1);
+                if (!cleanEan) return;
+
+                let product = PRODUCTS.find(p => p.ean === cleanEan);
+                if (!product && cleanEan.length === 14 && cleanEan.startsWith('0')) {
+                    product = PRODUCTS.find(p => p.ean === cleanEan.slice(1));
+                }
+
+                if (product) {
+                    if (matchedMap.has(product.uid)) {
+                        matchedMap.get(product.uid).qty += qty;
+                    } else {
+                        matchedMap.set(product.uid, { product, qty });
+                    }
+                } else {
+                    if (unmatchedMap.has(cleanEan)) {
+                        unmatchedMap.get(cleanEan).qty += qty;
+                    } else {
+                        unmatchedMap.set(cleanEan, {
+                            ean: cleanEan,
+                            qty,
+                            label: entry.raw_label || ''
+                        });
+                    }
+                }
+            });
+
+            scannedMatchedItems = Array.from(matchedMap.values());
+            scannedUnmatchedEans = Array.from(unmatchedMap.values());
+
+            renderScannedTicketResults();
+            footerEl.classList.remove('hidden');
+        }
+
+        function renderScannedTicketResults() {
+            const foundListEl = document.getElementById('scanner-found-list');
+            const foundCountEl = document.getElementById('found-eans-count');
+            const noMatchesBox = document.getElementById('scanner-no-matches-box');
+            const unmatchedSection = document.getElementById('scanner-unmatched-section');
+            const unmatchedListEl = document.getElementById('scanner-unmatched-list');
+            const unmatchedCountEl = document.getElementById('unmatched-eans-count');
+            const subtotalBadge = document.getElementById('scanner-subtotal-badge');
+            const confirmTotalEl = document.getElementById('scanner-confirm-total');
+            const confirmBtn = document.getElementById('confirm-ticket-discount-btn');
+
+            const totalScannedUnits = scannedMatchedItems.reduce((acc, item) => acc + item.qty, 0);
+            const totalScannedAmount = scannedMatchedItems.reduce((acc, item) => acc + (item.product.precio * item.qty), 0);
+
+            foundCountEl.textContent = `${scannedMatchedItems.length} SKUs (${totalScannedUnits} unids.)`;
+            subtotalBadge.textContent = `Total: ${formatARS(totalScannedAmount)}`;
+            confirmTotalEl.textContent = formatARS(totalScannedAmount);
+
+            if (scannedMatchedItems.length === 0) {
+                foundListEl.innerHTML = '';
+                noMatchesBox.classList.remove('hidden');
+                confirmBtn.disabled = true;
+                confirmBtn.classList.add('opacity-50', 'cursor-not-allowed');
+            } else {
+                noMatchesBox.classList.add('hidden');
+                confirmBtn.disabled = false;
+                confirmBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+
+                foundListEl.innerHTML = scannedMatchedItems.map((item, idx) => {
+                    const lineTotal = item.product.precio * item.qty;
+                    return `
+                        <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-center justify-between gap-2.5">
+                            <div class="min-w-0 flex-1">
+                                <div class="flex items-center gap-1.5 flex-wrap">
+                                    <span class="font-mono text-[11px] font-bold bg-white border border-slate-200 text-slate-700 px-1.5 py-0.5 rounded">
+                                        ${item.product.ean}
+                                    </span>
+                                    <span class="text-[10px] font-bold uppercase text-slate-500">${item.product.negocio}</span>
+                                </div>
+                                <div class="font-bold text-xs sm:text-sm text-slate-900 truncate mt-1">
+                                    ${item.product.marca} · <span class="font-semibold text-slate-600">${formatCalibre(item.product.calibre)}</span>
+                                </div>
+                                <div class="text-[11px] text-slate-500">
+                                    PTC unitario: <strong class="text-slate-700">${formatARS(item.product.precio)}</strong>
+                                </div>
+                            </div>
+
+                            <div class="flex flex-col items-end gap-1.5 shrink-0">
+                                <span class="font-extrabold text-xs sm:text-sm text-brand-primary">${formatARS(lineTotal)}</span>
+                                <div class="flex items-center bg-white border border-slate-300 rounded-lg p-0.5">
+                                    <button onclick="adjustScannedItemQty(${idx}, -1)" class="w-6 h-6 flex items-center justify-center text-slate-700 hover:bg-slate-100 rounded font-bold text-xs">
+                                        -
+                                    </button>
+                                    <span class="w-6 text-center text-xs font-extrabold text-slate-900">${item.qty}</span>
+                                    <button onclick="adjustScannedItemQty(${idx}, 1)" class="w-6 h-6 flex items-center justify-center text-slate-700 hover:bg-slate-100 rounded font-bold text-xs">
+                                        +
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            }
+
+            if (scannedUnmatchedEans.length > 0) {
+                unmatchedSection.classList.remove('hidden');
+                unmatchedCountEl.textContent = scannedUnmatchedEans.length;
+                unmatchedListEl.innerHTML = scannedUnmatchedEans.map(u => `
+                    <span class="font-mono text-[11px] bg-white border border-slate-300 text-slate-600 px-2 py-0.5 rounded-md">
+                        ${u.ean} (${u.qty}x)${u.label ? ` · ${u.label}` : ''}
+                    </span>
+                `).join('');
+            } else {
+                unmatchedSection.classList.add('hidden');
+            }
+        }
+
+        function adjustScannedItemQty(index, delta) {
+            const item = scannedMatchedItems[index];
+            if (!item) return;
+            const next = item.qty + delta;
+            if (next <= 0) {
+                scannedMatchedItems.splice(index, 1);
+            } else {
+                item.qty = next;
+            }
+            renderScannedTicketResults();
+        }
+
+        function applyScannedTicketToCart() {
+            if (scannedMatchedItems.length === 0) return;
+
+            let addedUnits = 0;
+            let addedTotal = 0;
+
+            scannedMatchedItems.forEach(({ product, qty }) => {
+                state.cart[product.uid] = (state.cart[product.uid] || 0) + qty;
+                addedUnits += qty;
+                addedTotal += product.precio * qty;
+            });
+
+            saveState();
+            renderCatalog();
+            renderCart();
+            updateFinancialSummary();
+            closeTicketScannerModal();
+            resetScannerSelection();
+
+            showToast(`Ticket descontado: ${addedUnits} unids. (${formatARS(addedTotal)})`, 'success');
+        }
+
+        // =========================================================================
+        // UTILIDADES: COPIAR EAN, COPIAR RESUMEN, REINICIO Y TOASTS
+        // =========================================================================
+        function copyToClipboardFallback(text, successMsg) {
+            const textarea = document.createElement('textarea');
+            textarea.value = text;
+            textarea.style.position = 'fixed';
+            textarea.style.opacity = '0';
+            document.body.appendChild(textarea);
+            textarea.select();
+            try {
+                document.execCommand('copy');
+                showToast(successMsg, 'info');
+            } catch (e) {
+                showToast('No se pudo copiar al portapapeles.', 'warning');
+            }
+            document.body.removeChild(textarea);
+        }
+
+        function copyEAN(ean) {
+            copyToClipboardFallback(ean, `EAN ${ean} copiado`);
+        }
+
+        function copyCartSummary() {
+            const entries = Object.entries(state.cart)
+                .map(([uid, qty]) => ({ product: PRODUCTS.find(p => p.uid === uid), qty }))
+                .filter(item => item.product && item.qty > 0);
+
+            if (entries.length === 0) return;
+
+            const { totalSpent } = calculateCartTotals();
+            const remaining = state.budget - totalSpent;
+
+            let lines = [
+                'RESUMEN DE DESCUENTO - DISCO LDP SMK 3 (PRECIOS PTC)',
+                `Saldo Inicial: ${formatARS(state.budget)}`,
+                '----------------------------------------'
+            ];
+
+            entries.forEach(({ product, qty }) => {
+                lines.push(`${qty}x [${product.ean}] ${product.marca} (${formatCalibre(product.calibre)}) = ${formatARS(product.precio * qty)}`);
+            });
+
+            lines.push('----------------------------------------');
+            lines.push(`TOTAL DESCONTADO: ${formatARS(totalSpent)}`);
+            lines.push(`SALDO RESTANTE: ${formatARS(remaining)}`);
+
+            copyToClipboardFallback(lines.join('\n'), 'Resumen copiado al portapapeles');
+        }
+
+        function promptResetAll() {
+            document.getElementById('confirm-title').textContent = 'Reiniciar Saldo y Detalle';
+            document.getElementById('confirm-message').textContent = 'Se vaciarán los productos seleccionados, se restaurarán los precios PTC originales y el saldo volverá a $ 142.504.';
+            pendingConfirmAction = () => {
+                state.budget = DEFAULT_BUDGET;
+                state.cart = {};
+                state.customPrices = {};
+                PRODUCTS.forEach(p => { p.precio = p.defaultPrecio; });
+                document.getElementById('initial-budget-input').value = state.budget;
+                saveState();
+                renderCatalog();
+                renderCart();
+                updateFinancialSummary();
+                showToast('Saldo ($ 142.504), precios originales y selección reiniciados.', 'info');
+            };
+            const modal = document.getElementById('confirm-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeConfirmModal() {
+            const modal = document.getElementById('confirm-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            pendingConfirmAction = null;
+        }
+
+        document.getElementById('confirm-action-btn').addEventListener('click', () => {
+            if (typeof pendingConfirmAction === 'function') {
+                pendingConfirmAction();
+            }
+            closeConfirmModal();
+        });
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const bgClass = type === 'success' ? 'bg-slate-900 border-emerald-500' :
+                            type === 'warning' ? 'bg-amber-900 border-amber-400' :
+                            'bg-slate-800 border-slate-600';
+
+            toast.className = `toast-enter ${bgClass} text-white text-xs sm:text-sm font-medium px-4 py-2.5 rounded-xl shadow-lg border-l-4 flex items-center justify-between gap-3 pointer-events-auto`;
+            toast.innerHTML = `<span>${message}</span>`;
+
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transition = 'opacity 0.25s ease';
+                setTimeout(() => toast.remove(), 250);
+            }, 2600);
+        }
+
+        // =========================================================================
+        // INICIALIZACIÓN
+        // =========================================================================
+        window.addEventListener('DOMContentLoaded', () => {
+            loadState();
+            renderNegocioTabs();
+            updateSecondaryDropdowns();
+            renderCatalog();
+            renderCart();
+            updateFinancialSummary();
+        });
+    </script>
+</body>
+</html>
